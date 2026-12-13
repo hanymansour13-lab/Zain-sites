@@ -145,6 +145,9 @@
       <label class="sub" style="display:flex;align-items:center;gap:6px">
         <input type="checkbox" id="exact" style="width:18px;height:18px;accent-color:#7FBE41"> Exact ID
       </label>
+      <label class="sub" style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="hide-dia" style="width:18px;height:18px;accent-color:#7FBE41"> Hide DIA
+      </label>
       <div class="seg" role="tablist">
         <button id="v-list" class="on" onclick="setView('list')">List</button>
         <button id="v-map" onclick="setView('map')">Map</button>
@@ -348,7 +351,10 @@ function showStart(why) {
 }
 
 /* ---------------------------------------------------------------- state -- */
-const S = { q: "", exact: false, picks: {}, near: null, radius: "10", view: "list", shown: 50 };
+// Hide DIA is remembered on the phone between uses.
+function savedHideDia() { try { return localStorage.getItem("zain-hide-dia") === "1"; } catch (e) { return false; } }
+const S = { q: "", exact: false, hideDia: savedHideDia(), picks: {}, near: null, radius: "10", view: "list", shown: 50 };
+let DIA_HIDDEN = 0;
 FILTERS.forEach(f => S.picks[f.key] = new Set());
 
 function km(aLat, aLng, bLat, bLng) {
@@ -360,11 +366,14 @@ function km(aLat, aLng, bLat, bLng) {
 function filtered(skipKey) {
   const q = S.q.trim().toLowerCase();
   const rad = parseFloat(S.radius);
-  let out = [];
+  // An exact Site ID search still finds a DIA site when DIA is hidden.
+  const hideDia = S.hideDia && !(S.exact && q);
+  let out = [], hidden = 0;
   for (const x of ROWS) {
     if (q) {
       if (S.exact ? x.id.toLowerCase() !== q : !x.hay.includes(q)) continue;
     }
+    if (hideDia && site(x.r, "category") === "DIA") { hidden++; continue; }
     let ok = true;
     for (const f of FILTERS) {
       if (f.key === skipKey) continue;
@@ -380,6 +389,7 @@ function filtered(skipKey) {
     out.push(x);
   }
   if (S.near) out.sort((a, b) => a.d - b.d);
+  if (!skipKey) DIA_HIDDEN = hidden;
   return out;
 }
 
@@ -414,7 +424,7 @@ function renderChips() {
 function renderList() {
   const el = document.getElementById("list");
   const rows = CURRENT.slice(0, S.shown);
-  let h = `<div class="count">${CURRENT.length.toLocaleString()} sites${S.near ? ", nearest first" : ""}</div>`;
+  let h = `<div class="count">${CURRENT.length.toLocaleString()} sites${S.near ? ", nearest first" : ""}${S.hideDia && DIA_HIDDEN ? ` · ${DIA_HIDDEN.toLocaleString()} DIA hidden` : ""}</div>`;
   for (const x of rows) {
     const r = x.r;
     const meta = [site(r, "site_owner"), site(r, "region"), site(r, "tawal_district")].filter(Boolean).join(" · ") || "-";
@@ -727,6 +737,12 @@ function openRecord(i) {
 let timer = null;
 document.getElementById("q").oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.shown = 50; render(); }, 150); };
 document.getElementById("exact").onchange = e => { S.exact = e.target.checked; render(); };
+document.getElementById("hide-dia").checked = S.hideDia;
+document.getElementById("hide-dia").onchange = e => {
+  S.hideDia = e.target.checked; S.shown = 50;
+  try { localStorage.setItem("zain-hide-dia", S.hideDia ? "1" : "0"); } catch (x) {}
+  buildFilterLists(); render();
+};
 document.getElementById("radius").oninput = e => { S.radius = e.target.value.replace(/[^\d.]/g, ""); if (S.near) render(); };
 loadData();
 if (WEB && "serviceWorker" in navigator && location.protocol === "https:") {
