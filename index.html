@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zain Sites</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zain Sites">
+<meta name="theme-color" content="#7FBE41">
+<!--
+  Zain Sites phone app (Dec 2026). Runs inside the Android app shell
+  (mobile/android) from the app's own files: no portal, no signal needed.
+  The site data is the portal's daily offline export (zain-sites.html),
+  which the person opens with the app; the shell keeps it on the phone.
+  Map tiles come from OpenStreetMap when there is signal; everything else
+  works offline.
+-->
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="MarkerCluster.css">
+<link rel="stylesheet" href="MarkerCluster.Default.css">
+<style>
+  :root { --green:#7FBE41; --green-dark:#5a9a22; --ink:#343433; --muted:#6b7280; --line:#e5e7eb;
+          --tint:#f1f7ea; --canvas:#FAFBF7; --navy:#1f3a68; --warn:#c2410c; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--canvas); color:var(--ink);
+    font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+  input { font:inherit; }
+  .brand { height:4px; background:var(--green); }
+  header.top { position:sticky; top:0; z-index:1001; background:#fff; border-bottom:1px solid var(--line);
+    padding:10px 12px 8px; }
+  .row { display:flex; align-items:center; gap:8px; }
+  .title { font-weight:700; font-size:17px; }
+  .sub { font-size:12px; color:var(--muted); }
+  .input { width:100%; min-width:0; border:1px solid #d1d5db; border-radius:8px; padding:10px 12px;
+    font-size:16px; background:#fff; outline:none; }
+  .input:focus { border-color:var(--green); }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:8px;
+    padding:10px 14px; font-weight:600; font-size:15px; text-decoration:none; }
+  .btn.pri { background:var(--green); color:#fff; }
+  .btn.sec { border:1px solid var(--line); background:#fff; color:var(--ink); }
+  .badge { background:var(--green); color:#fff; border-radius:999px; padding:0 7px; font-size:11px; font-weight:700; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; padding:2px; }
+  .seg button { padding:5px 18px; border-radius:6px; font-size:14px; color:var(--muted); }
+  .seg button.on { background:var(--green); color:#fff; font-weight:600; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding-top:8px; }
+  .chip { flex:none; background:var(--tint); border-radius:999px; padding:4px 10px; font-size:12px; }
+  main { padding:10px 12px 24px; }
+  .count { font-size:12px; color:var(--muted); margin:2px 0 8px; }
+  .card { display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line);
+    border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .card:active { background:var(--tint); }
+  .card .id { font-weight:700; color:var(--navy); }
+  .card .km { float:right; font-size:12px; font-weight:700; color:var(--green-dark); }
+  .card .meta { font-size:14px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+  .tag { font-size:11px; background:var(--tint); color:var(--muted); border-radius:4px; padding:2px 6px; }
+  .tag.warn { background:#fff4e5; color:var(--warn); }
+  #map { position:fixed; left:0; right:0; bottom:0; }
+  .layer { position:fixed; inset:0; z-index:1100; background:#fff; display:flex; flex-direction:column; }
+  .layer .bar { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:10px 12px; border-bottom:1px solid var(--line); padding-top:max(10px, env(safe-area-inset-top)); }
+  .layer .body { flex:1; overflow-y:auto; }
+  .layer .foot { border-top:1px solid var(--line); padding:12px; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+  .sec { border-bottom:1px solid var(--line); padding:12px 16px; }
+  .sec h3 { margin:0; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  .sec h3 small { font-weight:400; color:var(--muted); font-size:13px; }
+  .opts { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; max-height:260px; overflow-y:auto; }
+  .opt { border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:14px; background:#fff; }
+  .opt.on { background:var(--green); border-color:var(--green); color:#fff; }
+  .opt small { opacity:.7; }
+  dl { margin:0; background:#fff; }
+  dl div { display:flex; gap:12px; padding:9px 16px; border-bottom:1px solid var(--line); font-size:14px; }
+  dt { width:128px; flex:none; color:var(--muted); }
+  dd { margin:0; flex:1; min-width:0; overflow-wrap:anywhere; }
+  .note { font-size:12px; color:var(--muted); }
+  .empty { text-align:center; color:var(--muted); padding:40px 16px; }
+  .start { padding:32px 22px; text-align:center; }
+  .start h1 { font-size:20px; margin:12px 0 8px; }
+  .start ol { text-align:left; font-size:15px; line-height:1.6; padding-left:20px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="brand"></div>
+
+<div id="start" class="start hidden">
+  <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#7FBE41" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>
+  <h1>Add the site data</h1>
+  <p class="note" id="start-why">The app has no site data yet.</p>
+  <ol id="start-app">
+    <li>On a Zain PC, open the portal: <b>Sites &rarr; Offline maps</b> and download <b>Site data for the phone app</b> (zain-sites.html).</li>
+    <li>Send it to this phone (WhatsApp, email or cable).</li>
+    <li>Tap the file and choose <b>Zain Sites</b>. Or tap the button below and pick it.</li>
+  </ol>
+  <ol id="start-web" class="hidden">
+    <li>On a Zain PC, open the portal: <b>Sites &rarr; Offline maps</b> and download <b>Site data for the phone app</b> (zain-sites.html).</li>
+    <li>Send it to this phone. In WhatsApp, open the file, tap <b>Share &rarr; Save to Files</b>.</li>
+    <li>Tap the button below and choose the file from Files.</li>
+  </ol>
+  <button class="btn pri" style="width:100%;margin-top:8px" onclick="pickData()">Choose the data file</button>
+  <p class="note" id="start-err" style="color:var(--warn);margin-top:10px"></p>
+</div>
+<div id="install" class="start hidden" style="padding-top:20px">
+  <h1>Add Zain Sites to your Home Screen</h1>
+  <p class="note">Do this first: the Home Screen app keeps its own copy of the data and works with no signal.</p>
+  <ol>
+    <li>Tap the <b>Share</b> button at the bottom of Safari (square with an arrow).</li>
+    <li>Scroll and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    <li>Open <b>Zain Sites</b> from the Home Screen and add the site data there.</li>
+  </ol>
+  <button class="btn sec" style="width:100%;margin-top:8px" onclick="skipInstall()">Continue in Safari instead</button>
+</div>
+<input type="file" id="file" accept=".html,.htm,.json,text/html,application/json" class="hidden">
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <div>
+        <div class="title">Zain Sites</div>
+        <div class="sub" id="built"></div>
+      </div>
+      <button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="pickData()">Update data</button>
+    </div>
+    <div class="row">
+      <input id="q" class="input" type="search" placeholder="Search Site ID" autocapitalize="characters"
+             autocorrect="off" spellcheck="false" aria-label="Search Site ID">
+      <button class="btn sec" id="btn-filters" style="flex:none" onclick="openFilters()">Filters <span id="fcount" class="badge hidden"></span></button>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <label class="sub" style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="exact" style="width:18px;height:18px;accent-color:#7FBE41"> Exact ID
+      </label>
+      <div class="seg" role="tablist">
+        <button id="v-list" class="on" onclick="setView('list')">List</button>
+        <button id="v-map" onclick="setView('map')">Map</button>
+      </div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <main id="list"></main>
+  <div id="map" class="hidden"></div>
+</div>
+
+<div id="filters" class="layer hidden" role="dialog" aria-label="Filters">
+  <div class="bar">
+    <button onclick="history.back()" class="sub" style="font-size:15px">Close</button>
+    <b>Filters</b>
+    <button onclick="resetFilters()" style="color:var(--navy);font-size:15px">Reset</button>
+  </div>
+  <div class="body">
+    <div class="sec">
+      <h3>Near</h3>
+      <div class="row" style="margin-top:10px">
+        <button class="btn pri" style="flex:1" id="btn-near" onclick="nearMe()">Near me</button>
+        <input id="radius" class="input" style="width:70px" inputmode="decimal" value="10" aria-label="Radius in km"> km
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="paste" class="input" placeholder="Paste a map link or 24.71, 46.67" autocapitalize="none" autocorrect="off">
+        <button class="btn sec" style="flex:none" onclick="usePasted()">Use</button>
+      </div>
+      <div class="note" id="near-note" style="margin-top:6px"></div>
+    </div>
+    <div id="filter-lists"></div>
+  </div>
+  <div class="foot"><button class="btn pri" style="width:100%;padding:13px" onclick="history.back()" id="btn-show">Show sites</button></div>
+</div>
+
+<div id="record" class="layer hidden" role="dialog" aria-label="Site record" style="background:var(--canvas)">
+  <div class="bar" style="background:#fff;justify-content:flex-start">
+    <button onclick="history.back()" style="color:var(--navy);display:flex;align-items:center;gap:4px;font-size:15px">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7"/></svg>Sites
+    </button>
+    <b id="rec-title" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b>
+  </div>
+  <div class="body" id="rec-body"></div>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="leaflet.markercluster.js"></script>
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------- shell -- */
+// The Android shell exposes window.ZainApp; the iPhone shell a WKWebView
+// message handler ("zain"). In a plain browser (testing) the page still
+// works with data.json next to it.
+const IOS_SHELL = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zain;
+const SHELL = window.ZainApp || (IOS_SHELL ? {
+  pickFile: () => IOS_SHELL.postMessage({ cmd: "pickFile" }),
+  copy: (t) => IOS_SHELL.postMessage({ cmd: "copy", text: t }),
+  openUrl: (u) => IOS_SHELL.postMessage({ cmd: "openUrl", url: u }),
+  locate: () => IOS_SHELL.postMessage({ cmd: "locate" }),
+} : null);
+const OS = IOS_SHELL || /iPhone|iPad|iPod/.test(navigator.userAgent) ? "ios" : /Android/i.test(navigator.userAgent) ? "android" : "other";
+function pickData() { if (SHELL) SHELL.pickFile(); else document.getElementById("file").click(); }
+function copyText(t) {
+  if (SHELL) { SHELL.copy(t); return Promise.resolve(); }
+  return navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject();
+}
+function openExternal(url) { if (SHELL) SHELL.openUrl(url); else window.open(url, "_blank"); }
+// Called by the shell after a new data file was imported.
+window.zainDataChanged = function () { location.reload(); };
+// Where am I: the iPhone shell asks iOS directly (a page served from the
+// app is not allowed browser geolocation there); elsewhere the browser API.
+let POS_WAIT = null;
+window.zainPosition = function (lat, lng, err) {
+  const w = POS_WAIT; POS_WAIT = null;
+  if (!w) return;
+  if (err) w.fail({ code: err === "denied" ? 1 : 2 }); else w.ok({ coords: { latitude: lat, longitude: lng } });
+};
+function getPosition(ok, fail) {
+  if (SHELL && SHELL.locate) { POS_WAIT = { ok, fail }; SHELL.locate(); return; }
+  if (!navigator.geolocation) return fail({ code: 2 });
+  navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+}
+
+/* -------------------------------------------------- web app data store -- */
+// Without a shell (the web app on iPhone), the data lives in this browser's
+// IndexedDB on the phone. It is never uploaded anywhere.
+const WEB = !SHELL;
+const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+function idb() {
+  return new Promise((ok, fail) => {
+    const r = indexedDB.open("zain-sites", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+}
+async function idbGet(k) {
+  const db = await idb();
+  return new Promise((ok, fail) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => fail(q.error); });
+}
+async function idbPut(k, v) {
+  const db = await idb();
+  return new Promise((ok, fail) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => ok(); t.onerror = () => fail(t.error); });
+}
+/** The data block out of zain-sites.html (or a bare JSON file); same rules as the Android app. */
+function extractData(text) {
+  let json = text.trim();
+  if (!json.startsWith("{")) {
+    const mark = 'id="zain-data">', a = text.indexOf(mark), z = a < 0 ? -1 : text.indexOf("<\/script>", a);
+    json = a < 0 || z < 0 ? "" : text.slice(a + mark.length, z).trim();
+  }
+  return json.startsWith("{") && json.includes('"sc"') && json.includes('"ix"') ? json : null;
+}
+document.getElementById("file").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  const err = document.getElementById("start-err");
+  try {
+    const json = extractData(await f.text());
+    if (!json) { err.textContent = "That file is not the Zain site data. Download \"Site data for the phone app\" from the portal."; return showStart("Choose the right file."); }
+    await idbPut("data", json);
+    // Ask the phone to keep this data even when storage runs low.
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    location.reload();
+  } catch (x) {
+    err.textContent = "Could not read that file: " + x.message;
+    showStart("Choose the file again.");
+  }
+};
+function skipInstall() { sessionStorage.setItem("zain-skip-install", "1"); location.reload(); }
+
+/* ----------------------------------------------------------------- data -- */
+let D, site, ROWS = [], IDX = {};
+const COLS = {
+  site_id: "Site ID", site_owner: "Owner", owner_site_id: "Owner site ID", category: "Category", region: "Region",
+  city: "City", tawal_region: "Tawal region", tawal_district: "District", site_type: "Site type", priority: "Priority",
+  bb_status: "BB status", tawal_bb_status: "Tawal BB status", power_type: "Power", power_source_feed: "Power feed",
+  boq_power: "BOQ power", tower_type: "Tower", boq_tower_type: "BOQ tower", shelter_type: "Shelter", door_open: "Door open",
+  is_vip: "VIP", first_on_air: "First on air", oldest_technology: "Oldest technology", far_end_site_id: "Far end (FE)",
+  collocated_sites: "Collocated sites", connected_sites_count: "Connected sites", civil_pmr_type: "Civil PMR",
+  noc_ref: "NOC ref", remark: "Remarks",
+};
+// Same filters as the portal's Sites page ("Status" there is BB status).
+const FILTERS = [
+  { key: "region", label: "Region" }, { key: "site_owner", label: "Owner" },
+  { key: "tawal_district", label: "District" }, { key: "bb_status", label: "Status" },
+  { key: "category", label: "Category" },
+];
+
+function makeReader(cols, dicts) {
+  const idx = {}; cols.forEach((c, i) => idx[c] = i);
+  return (row, name) => {
+    const i = idx[name]; if (i === undefined) return "";
+    const v = row[i], dict = dicts[i];
+    if (dict) return dict[v] || "";
+    return v === null || v === undefined ? "" : v;
+  };
+}
+
+async function loadData() {
+  let text = null;
+  if (WEB) {
+    // iPhone: the Home Screen app has its own storage, separate from Safari,
+    // so ask for the install before the data is loaded.
+    if (OS === "ios" && !STANDALONE && !sessionStorage.getItem("zain-skip-install")) {
+      document.getElementById("install").classList.remove("hidden");
+      return;
+    }
+    try { text = await idbGet("data"); } catch (e) {}
+  }
+  if (!text) {
+    try {
+      const r = await fetch("data.json", { cache: "no-store" });
+      if (r.ok) text = await r.text();
+    } catch (e) {}
+  }
+  if (!text) return showStart("The app has no site data yet.");
+  try { D = JSON.parse(text); } catch (e) { return showStart("The saved data could not be read. Please add the data file again."); }
+  site = makeReader(D.sc, D.sd);
+  ROWS = D.s.map((r, i) => {
+    const lat = site(r, "latitude"), lng = site(r, "longitude");
+    const ok = lat !== "" && lng !== "" && lat > 15 && lat < 33 && lng > 34 && lng < 56;
+    return { i, r, id: site(r, "site_id"), lat: ok ? +lat : null, lng: ok ? +lng : null,
+             ph: site(r, "coords_placeholder") === "Yes" };
+  });
+  ROWS.forEach(x => { x.hay = x.id.toLowerCase() + "\u0001" + String(site(x.r, "owner_site_id")).toLowerCase(); });
+  document.getElementById("built").textContent =
+    `Data from ${D.built} · ${ROWS.length.toLocaleString()} sites`;
+  document.getElementById("app").classList.remove("hidden");
+  buildFilterLists();
+  render();
+}
+function showStart(why) {
+  document.getElementById("start-why").textContent = why;
+  document.getElementById("start-app").classList.toggle("hidden", WEB);
+  document.getElementById("start-web").classList.toggle("hidden", !WEB);
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("start").classList.remove("hidden");
+}
+
+/* ---------------------------------------------------------------- state -- */
+const S = { q: "", exact: false, picks: {}, near: null, radius: "10", view: "list", shown: 50 };
+FILTERS.forEach(f => S.picks[f.key] = new Set());
+
+function km(aLat, aLng, bLat, bLng) {
+  const R = 6371, rad = Math.PI / 180, dLat = (bLat - aLat) * rad, dLng = (bLng - aLng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function filtered(skipKey) {
+  const q = S.q.trim().toLowerCase();
+  const rad = parseFloat(S.radius);
+  let out = [];
+  for (const x of ROWS) {
+    if (q) {
+      if (S.exact ? x.id.toLowerCase() !== q : !x.hay.includes(q)) continue;
+    }
+    let ok = true;
+    for (const f of FILTERS) {
+      if (f.key === skipKey) continue;
+      const set = S.picks[f.key];
+      if (set.size && !set.has(site(x.r, f.key))) { ok = false; break; }
+    }
+    if (!ok) continue;
+    if (S.near) {
+      if (x.lat === null || x.ph) continue;
+      x.d = km(S.near.lat, S.near.lng, x.lat, x.lng);
+      if (rad > 0 && x.d > rad) continue;
+    }
+    out.push(x);
+  }
+  if (S.near) out.sort((a, b) => a.d - b.d);
+  return out;
+}
+
+/* --------------------------------------------------------------- render -- */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let CURRENT = [];
+
+function render() {
+  CURRENT = filtered();
+  renderChips();
+  if (S.view === "list") renderList(); else renderMap();
+  document.getElementById("btn-show").textContent = `Show ${CURRENT.length.toLocaleString()} sites`;
+}
+
+function renderChips() {
+  const chips = [];
+  FILTERS.forEach(f => S.picks[f.key].forEach(v => chips.push({ t: v, clear: () => S.picks[f.key].delete(v) })));
+  if (S.near) chips.push({ t: `Within ${parseFloat(S.radius) > 0 ? S.radius + " km" : "any distance"} of ${S.near.label}`, clear: () => S.near = null });
+  const el = document.getElementById("chips");
+  el.innerHTML = "";
+  chips.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.innerHTML = esc(c.t) + " &times;";
+    b.onclick = () => { c.clear(); S.shown = 50; buildFilterLists(); render(); };
+    el.appendChild(b);
+  });
+  const n = FILTERS.reduce((a, f) => a + S.picks[f.key].size, 0) + (S.near ? 1 : 0);
+  const fc = document.getElementById("fcount");
+  fc.textContent = n; fc.classList.toggle("hidden", !n);
+}
+
+function renderList() {
+  const el = document.getElementById("list");
+  const rows = CURRENT.slice(0, S.shown);
+  let h = `<div class="count">${CURRENT.length.toLocaleString()} sites${S.near ? ", nearest first" : ""}</div>`;
+  for (const x of rows) {
+    const r = x.r;
+    const meta = [site(r, "site_owner"), site(r, "region"), site(r, "tawal_district")].filter(Boolean).join(" · ") || "-";
+    const tags = [site(r, "category"), site(r, "site_type"), site(r, "bb_status"), site(r, "priority")].filter(Boolean)
+      .map(t => `<span class="tag">${esc(t)}</span>`).join("");
+    const warn = x.lat === null ? `<span class="tag warn">No coordinates</span>` : x.ph ? `<span class="tag warn">Placeholder location</span>` : "";
+    h += `<button class="card" data-i="${x.i}">${S.near ? `<span class="km">${x.d.toFixed(1)} km</span>` : ""}
+      <div class="id">${esc(x.id)}</div><div class="meta">${esc(meta)}</div><div class="tags">${tags}${warn}</div></button>`;
+  }
+  if (!CURRENT.length) h += `<div class="empty">No sites match these filters.</div>`;
+  if (CURRENT.length > S.shown) h += `<button class="btn sec" style="width:100%" id="more">Show more (${(CURRENT.length - S.shown).toLocaleString()} left)</button>`;
+  el.innerHTML = h;
+  el.querySelectorAll(".card").forEach(b => b.onclick = () => openRecord(+b.dataset.i));
+  const more = document.getElementById("more");
+  if (more) more.onclick = () => { S.shown += 100; renderList(); };
+}
+
+/* ------------------------------------------------------------------ map -- */
+let MAP = null, CLUSTER = null, ME = null;
+const COLORS = { DIA: "#dc2626", Shops: "#9333ea", core: "#ea580c", DWDM: "#2563eb", FON: "#16a34a", "DWDM & FON": "#0d9488", Access: "#64748b" };
+function sizeMap() {
+  const top = document.querySelector("header.top").getBoundingClientRect().bottom;
+  document.getElementById("map").style.top = top + "px";
+  if (MAP) MAP.invalidateSize();
+}
+function renderMap() {
+  sizeMap();
+  if (!MAP) {
+    MAP = L.map("map", { zoomControl: true, preferCanvas: true }).setView([24.7, 46.7], 6);
+    // Tiles need signal; with none, the pins still show on a plain background.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(MAP);
+    CLUSTER = L.markerClusterGroup({ chunkedLoading: true, maxClusterRadius: 60 });
+    MAP.addLayer(CLUSTER);
+  }
+  CLUSTER.clearLayers();
+  const pts = CURRENT.filter(x => x.lat !== null && !x.ph);
+  const markers = pts.map(x => {
+    const c = COLORS[site(x.r, "category")] || "#334155";
+    const m = L.marker([x.lat, x.lng], { icon: L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9],
+      html: `<span style="display:block;width:18px;height:18px;border-radius:50%;background:${c};border:2px solid #fff;box-shadow:0 0 2px rgba(0,0,0,.5)"></span>` }) });
+    m.on("click", () => openRecord(x.i));
+    return m;
+  });
+  CLUSTER.addLayers(markers);
+  if (ME) { ME.remove(); ME = null; }
+  if (S.near) {
+    ME = L.layerGroup([
+      L.circleMarker([S.near.lat, S.near.lng], { radius: 7, color: "#fff", weight: 2, fillColor: "#2563eb", fillOpacity: 1 }),
+      ...(parseFloat(S.radius) > 0 ? [L.circle([S.near.lat, S.near.lng], { radius: parseFloat(S.radius) * 1000, color: "#2563eb", weight: 1, fillOpacity: 0.05 })] : []),
+    ]).addTo(MAP);
+  }
+  if (pts.length) {
+    const b = L.latLngBounds(pts.map(x => [x.lat, x.lng]));
+    if (S.near) b.extend([S.near.lat, S.near.lng]);
+    MAP.fitBounds(b, { padding: [30, 30], maxZoom: 14 });
+  }
+}
+function setView(v) {
+  S.view = v;
+  document.getElementById("v-list").classList.toggle("on", v === "list");
+  document.getElementById("v-map").classList.toggle("on", v === "map");
+  document.getElementById("list").classList.toggle("hidden", v !== "list");
+  document.getElementById("map").classList.toggle("hidden", v !== "map");
+  render();
+}
+window.addEventListener("resize", () => S.view === "map" && sizeMap());
+
+/* -------------------------------------------------------------- filters -- */
+function buildFilterLists() {
+  const el = document.getElementById("filter-lists");
+  const open = new Set([...el.querySelectorAll(".sec[data-open='1']")].map(s => s.dataset.key));
+  el.innerHTML = "";
+  for (const f of FILTERS) {
+    // Counts follow the other filters, so a choice never leads to zero sites.
+    const counts = new Map();
+    for (const x of filtered(f.key)) { const v = site(x.r, f.key); if (v) counts.set(v, (counts.get(v) || 0) + 1); }
+    S.picks[f.key].forEach(v => counts.has(v) || counts.set(v, 0));
+    const vals = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+    const sec = document.createElement("div");
+    sec.className = "sec"; sec.dataset.key = f.key;
+    const isOpen = open.has(f.key) || S.picks[f.key].size > 0;
+    sec.dataset.open = isOpen ? "1" : "0";
+    const n = S.picks[f.key].size;
+    sec.innerHTML = `<h3><span>${f.label}</span><small>${n ? n + " chosen" : "All"} ${isOpen ? "&#9652;" : "&#9662;"}</small></h3>` +
+      (isOpen ? (vals.length > 12 ? `<input class="input find" style="margin-top:10px" placeholder="Find ${f.label.toLowerCase()}">` : "") +
+        `<div class="opts">${vals.map(v => `<button class="opt${S.picks[f.key].has(v) ? " on" : ""}" data-v="${esc(v)}">${esc(v)} <small>${counts.get(v).toLocaleString()}</small></button>`).join("")}</div>` : "");
+    sec.querySelector("h3").onclick = () => { sec.dataset.open = isOpen ? "0" : "1"; if (isOpen) open.delete(f.key); buildFilterListsKeep(f.key, !isOpen); };
+    sec.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+      const v = b.dataset.v, set = S.picks[f.key];
+      set.has(v) ? set.delete(v) : set.add(v);
+      S.shown = 50; render(); buildFilterListsKeep(f.key, true);
+    });
+    const find = sec.querySelector(".find");
+    if (find) find.oninput = () => {
+      const t = find.value.toLowerCase();
+      sec.querySelectorAll(".opt").forEach(b => b.classList.toggle("hidden", !b.dataset.v.toLowerCase().includes(t)));
+    };
+    el.appendChild(sec);
+  }
+}
+function buildFilterListsKeep(key, keepOpen) {
+  const el = document.getElementById("filter-lists");
+  const top = el.parentElement.scrollTop;
+  const sec = el.querySelector(`.sec[data-key="${key}"]`);
+  if (sec) sec.dataset.open = keepOpen ? "1" : "0";
+  buildFilterLists();
+  el.parentElement.scrollTop = top;
+}
+function resetFilters() {
+  FILTERS.forEach(f => S.picks[f.key].clear()); S.near = null; S.shown = 50;
+  document.getElementById("near-note").textContent = "";
+  buildFilterLists(); render();
+}
+function setNear(lat, lng, label) {
+  S.near = { lat, lng, label }; S.shown = 50;
+  S.radius = document.getElementById("radius").value;
+  document.getElementById("near-note").innerHTML = `Showing sites near ${esc(label)}.`;
+  buildFilterLists(); render();
+}
+function nearMe() {
+  const note = document.getElementById("near-note"), btn = document.getElementById("btn-near");
+  btn.textContent = "Finding you..."; btn.disabled = true;
+  getPosition(p => {
+    btn.textContent = "Update my position"; btn.disabled = false;
+    setNear(+p.coords.latitude.toFixed(6), +p.coords.longitude.toFixed(6), "your position");
+  }, e => {
+    btn.textContent = "Near me"; btn.disabled = false;
+    note.textContent = (e.code === 1 ? "Location permission is off for Zain Sites (phone Settings). " : "Position unavailable (works best outdoors). ") + "You can paste coordinates instead.";
+  });
+}
+function coordsFromText(t) {
+  t = t.trim(); if (!t) return null;
+  const res = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),(-?\d+\.\d+)/, /\/place\/(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /[?&]q=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&]ll=(-?\d+\.\d+),(-?\d+\.\d+)/, /[?&]daddr=(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /[?&](?:coordinate|destination|center)=(-?\d+\.\d+),(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),(-?\d+\.\d+)/];
+  for (const re of res) { const m = re.exec(t); if (m) return { lat: +m[1], lng: +m[2] }; }
+  // Degrees, minutes, seconds: 24°42'49"N 46°40'31"E
+  const dms = /(\d+)°\s*(\d+)['′]\s*([\d.]+)["″]?\s*([NS])[\s,]+(\d+)°\s*(\d+)['′]\s*([\d.]+)["″]?\s*([EW])/i.exec(t);
+  if (dms) {
+    const f = (d, m, s, h) => (+d + m / 60 + s / 3600) * (/[SW]/i.test(h) ? -1 : 1);
+    return { lat: f(dms[1], dms[2], dms[3], dms[4]), lng: f(dms[5], dms[6], dms[7], dms[8]) };
+  }
+  const m = /^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/.exec(t);
+  return m ? { lat: +m[1], lng: +m[2] } : null;
+}
+function usePasted() {
+  const c = coordsFromText(document.getElementById("paste").value);
+  if (!c) { document.getElementById("near-note").textContent = "No coordinates found. Short links (maps.app.goo.gl) need signal to open: open it in Maps and copy the coordinates instead."; return; }
+  setNear(c.lat, c.lng, `${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`);
+}
+
+/* --------------------------------------------------------------- layers -- */
+// Each open layer is a history entry, so the phone's Back closes it.
+function openLayer(id) { document.getElementById(id).classList.remove("hidden"); history.pushState({ layer: id }, ""); }
+window.addEventListener("popstate", () => {
+  for (const id of ["record", "filters"]) {
+    const el = document.getElementById(id);
+    if (!el.classList.contains("hidden")) { el.classList.add("hidden"); break; }
+  }
+});
+function openFilters() { buildFilterLists(); render(); openLayer("filters"); }
+
+/* --------------------------------------------------------------- record -- */
+function directions(lat, lng) {
+  const ll = `${lat},${lng}`;
+  const google = { label: "Google Maps", url: `https://www.google.com/maps/dir/?api=1&destination=${ll}` };
+  if (OS === "android") return [{ label: "Map app", url: `geo:${ll}?q=${ll}` }, google];
+  // iOS 18.4+ has Apple's unified /directions URL; older iOS the daddr form.
+  const v = (/OS (\d+)_(\d+)/.exec(navigator.userAgent) || []).slice(1).map(Number);
+  const apple = v.length && v[0] + v[1] / 100 >= 18.04
+    ? `https://maps.apple.com/directions?destination=${ll}&mode=driving`
+    : `https://maps.apple.com/?daddr=${ll}&dirflg=d`;
+  return [{ label: "Apple Maps", url: apple }, google];
+}
+function openRecord(i) {
+  const x = ROWS[i], r = x.r;
+  document.getElementById("rec-title").textContent = x.id;
+  let h = `<div style="background:#fff;padding:12px 16px">`;
+  if (x.lat === null) h += `<div class="note">No coordinates recorded for this site.</div>`;
+  else if (x.ph) h += `<div class="note" style="color:var(--warn)">These are placeholder coordinates (RY1), not the site's real position, so no directions are offered.</div>`;
+  else {
+    const ds = directions(x.lat, x.lng);
+    h += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">` +
+      ds.map((d, k) => `<button class="btn ${k ? "sec" : "pri"}" data-url="${esc(d.url)}">${d.label}</button>`).join("") + `</div>
+      <button class="btn sec" style="width:100%;margin-top:8px" id="copy">Copy ${x.lat}, ${x.lng}</button>`;
+    if (S.near) h += `<div class="note" style="margin-top:6px">${km(S.near.lat, S.near.lng, x.lat, x.lng).toFixed(1)} km from ${esc(S.near.label)} in a straight line.</div>`;
+    h += `<div class="note" style="margin-top:6px">Directions open the map app. The route needs signal unless that area is downloaded in the map app.</div>`;
+  }
+  h += `</div><dl style="margin-top:8px">`;
+  for (const [k, label] of Object.entries(COLS)) {
+    if (k === "site_id") continue;
+    const v = site(r, k);
+    if (v !== "" && v !== null) h += `<div><dt>${label}</dt><dd>${esc(v)}</dd></div>`;
+  }
+  h += `</dl>`;
+  const tech = (D.t && D.t[x.id.toUpperCase()]) || [];
+  if (tech.length) {
+    h += `<div class="sec" style="background:#fff;margin-top:8px"><h3>Technologies</h3>` +
+      tech.map(t => `<div style="font-size:14px;margin-top:6px">${esc(t[0])} <span class="note">${t[1] ? "on air " + esc(t[1]) : ""}${t[2] > 1 ? " · " + t[2] + " cells" : ""}</span></div>`).join("") + `</div>`;
+  }
+  const dia = (D.di && D.di[x.id.toUpperCase()]) || [];
+  if (dia.length && D.d) {
+    const circ = makeReader(D.dc, D.dd);
+    h += `<div class="sec" style="background:#fff;margin-top:8px"><h3>DIA circuits <small>${dia.length}</small></h3>` +
+      dia.slice(0, 30).map(j => { const c = D.d[j];
+        return `<div style="font-size:14px;margin-top:6px"><b>${esc(circ(c, "site_ip"))}</b> ${esc(circ(c, "customer"))}<div class="note">${esc([circ(c, "circuit_status"), circ(c, "transport_type"), circ(c, "speed_mb") && circ(c, "speed_mb") + " Mb"].filter(Boolean).join(" · "))}</div></div>`; }).join("") + `</div>`;
+  }
+  const body = document.getElementById("rec-body");
+  body.innerHTML = h; body.scrollTop = 0;
+  body.querySelectorAll("[data-url]").forEach(b => b.onclick = () => { copyText(`${x.lat}, ${x.lng}`).catch(() => {}); openExternal(b.dataset.url); });
+  const cp = document.getElementById("copy");
+  if (cp) cp.onclick = () => copyText(`${x.lat}, ${x.lng}`).then(() => cp.textContent = "Coordinates copied", () => cp.textContent = `${x.lat}, ${x.lng}`);
+  openLayer("record");
+}
+
+/* ----------------------------------------------------------------- wire -- */
+let timer = null;
+document.getElementById("q").oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.shown = 50; render(); }, 150); };
+document.getElementById("exact").onchange = e => { S.exact = e.target.checked; render(); };
+document.getElementById("radius").oninput = e => { S.radius = e.target.value.replace(/[^\d.]/g, ""); if (S.near) render(); };
+loadData();
+if (WEB && "serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
