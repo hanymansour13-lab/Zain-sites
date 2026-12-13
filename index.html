@@ -60,6 +60,17 @@
   .tag { font-size:11px; background:var(--tint); color:var(--muted); border-radius:4px; padding:2px 6px; }
   .tag.warn { background:#fff4e5; color:var(--warn); }
   #map { position:fixed; left:0; right:0; bottom:0; }
+  .loc-btn { width:44px; height:44px; border-radius:8px; background:#fff; border:2px solid rgba(0,0,0,.2);
+    display:flex; align-items:center; justify-content:center; font-size:0; cursor:pointer; padding:0; }
+  .loc-btn svg { width:24px; height:24px; fill:none; stroke:#475569; stroke-width:2; }
+  .loc-btn.on svg { stroke:#1d4ed8; }
+  .loc-btn.follow { background:#1d4ed8; } .loc-btn.follow svg { stroke:#fff; }
+  .loc-btn.wait svg { animation:locspin 1.2s linear infinite; }
+  @keyframes locspin { to { transform:rotate(360deg); } }
+  .me-dot { width:18px; height:18px; border-radius:50%; background:#1d4ed8; border:3px solid #fff;
+    box-shadow:0 0 0 1px rgba(0,0,0,.25), 0 0 8px rgba(29,78,216,.6); box-sizing:border-box; }
+  .loc-msg { position:fixed; left:12px; right:12px; bottom:max(16px, env(safe-area-inset-bottom)); z-index:1050;
+    background:#1e293b; color:#fff; font-size:14px; border-radius:8px; padding:10px 12px; text-align:center; }
   .layer { position:fixed; inset:0; z-index:1100; background:#fff; display:flex; flex-direction:column; }
   .layer .bar { display:flex; align-items:center; justify-content:space-between; gap:8px;
     padding:10px 12px; border-bottom:1px solid var(--line); padding-top:max(10px, env(safe-area-inset-top)); }
@@ -439,6 +450,7 @@ function renderMap() {
     }).addTo(MAP);
     CLUSTER = L.markerClusterGroup({ chunkedLoading: true, maxClusterRadius: 60 });
     MAP.addLayer(CLUSTER);
+    addLocateControl();
   }
   CLUSTER.clearLayers();
   const pts = CURRENT.filter(x => x.lat !== null && !x.ph);
@@ -457,12 +469,101 @@ function renderMap() {
       ...(parseFloat(S.radius) > 0 ? [L.circle([S.near.lat, S.near.lng], { radius: parseFloat(S.radius) * 1000, color: "#2563eb", weight: 1, fillOpacity: 0.05 })] : []),
     ]).addTo(MAP);
   }
-  if (pts.length) {
+  if (LIVE.follow && LIVE.last) MAP.setView([LIVE.last.lat, LIVE.last.lng], Math.max(MAP.getZoom(), 16));
+  else if (pts.length) {
     const b = L.latLngBounds(pts.map(x => [x.lat, x.lng]));
     if (S.near) b.extend([S.near.lat, S.near.lng]);
     MAP.fitBounds(b, { padding: [30, 30], maxZoom: 14 });
   }
 }
+/* -------------------------------------------------------- live location -- */
+// A blue dot that follows the phone while the map is open, with a circle
+// for GPS accuracy. GPS itself needs no signal (only the map tiles do).
+// The button centres the map on you and keeps following until you drag.
+const LIVE = { watch: null, timer: null, dot: null, acc: null, follow: false, last: null, btn: null, msgT: null };
+function addLocateControl() {
+  const C = L.Control.extend({
+    options: { position: "topright" },
+    onAdd() {
+      const b = L.DomUtil.create("button", "loc-btn leaflet-bar");
+      b.type = "button"; b.title = "My location"; b.setAttribute("aria-label", "My location");
+      b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>';
+      L.DomEvent.disableClickPropagation(b);
+      L.DomEvent.on(b, "click", (e) => { L.DomEvent.stop(e); locateTap(); });
+      LIVE.btn = b; return b;
+    },
+  });
+  MAP.addControl(new C());
+  MAP.on("dragstart", () => { if (LIVE.follow) { LIVE.follow = false; liveButton(); } });
+}
+function liveButton() {
+  const b = LIVE.btn; if (!b) return;
+  const running = LIVE.watch !== null || LIVE.timer !== null;
+  b.classList.toggle("wait", running && !LIVE.last);
+  b.classList.toggle("on", !!LIVE.last);
+  b.classList.toggle("follow", !!LIVE.last && LIVE.follow);
+}
+function liveMsg(t) {
+  let el = document.getElementById("loc-msg");
+  if (!el) { el = document.createElement("div"); el.id = "loc-msg"; el.className = "loc-msg"; document.body.appendChild(el); }
+  el.textContent = t; el.style.display = "";
+  clearTimeout(LIVE.msgT); LIVE.msgT = setTimeout(() => { el.style.display = "none"; }, 5000);
+}
+function locateTap() {
+  LIVE.follow = true;
+  if (LIVE.last) MAP.setView([LIVE.last.lat, LIVE.last.lng], Math.max(MAP.getZoom(), 16));
+  else { liveStop(); liveStart(); liveMsg("Finding your location..."); }
+  liveButton();
+}
+function liveStart() {
+  if (LIVE.watch !== null || LIVE.timer !== null) return;
+  if (SHELL && SHELL.locate) {
+    // Native iPhone shell: no browser GPS there, so ask it every few seconds.
+    const tick = () => getPosition(liveUpdate, liveError);
+    LIVE.timer = setInterval(tick, 4000); tick();
+  } else if (navigator.geolocation) {
+    LIVE.watch = navigator.geolocation.watchPosition(liveUpdate, liveError,
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+  } else { liveError({ code: 2 }); return; }
+  liveButton();
+}
+function liveStop() {
+  if (LIVE.watch !== null && navigator.geolocation) navigator.geolocation.clearWatch(LIVE.watch);
+  if (LIVE.timer !== null) clearInterval(LIVE.timer);
+  LIVE.watch = LIVE.timer = null;
+  liveButton();
+}
+function liveUpdate(p) {
+  const lat = p.coords.latitude, lng = p.coords.longitude, acc = Math.min(p.coords.accuracy || 0, 5000);
+  const first = !LIVE.last;
+  LIVE.last = { lat, lng, acc };
+  if (!MAP) return;
+  if (!LIVE.dot) {
+    LIVE.acc = L.circle([lat, lng], { radius: acc, color: "#1d4ed8", weight: 1, fillColor: "#3b82f6", fillOpacity: 0.12, interactive: false }).addTo(MAP);
+    LIVE.dot = L.marker([lat, lng], { interactive: false, keyboard: false, zIndexOffset: 1000,
+      icon: L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="me-dot"></div>' }) }).addTo(MAP);
+  } else { LIVE.dot.setLatLng([lat, lng]); LIVE.acc.setLatLng([lat, lng]).setRadius(acc); }
+  if (LIVE.follow) {
+    if (first) MAP.setView([lat, lng], Math.max(MAP.getZoom(), 16)); else MAP.panTo([lat, lng]);
+  }
+  liveButton();
+}
+function liveError(e) {
+  if (e && e.code === 3) return;            // timeout: keep waiting, GPS may be warming up
+  if (e && e.code === 1) {
+    liveStop(); LIVE.follow = false; liveButton();
+    liveMsg("Location permission is off for Zain Sites. Turn it on in the phone Settings.");
+    return;
+  }
+  // Position unavailable can be a passing hiccup (tunnel, building): keep the
+  // watch running, and only say so while we have no position at all.
+  if (!LIVE.last && LIVE.follow) liveMsg("Location unavailable. Check that GPS / Location is on (works best outdoors).");
+}
+function liveForView() {
+  if (S.view === "map" && document.visibilityState !== "hidden") liveStart(); else liveStop();
+}
+document.addEventListener("visibilitychange", liveForView);
+
 function setView(v) {
   S.view = v;
   document.getElementById("v-list").classList.toggle("on", v === "list");
@@ -470,6 +571,7 @@ function setView(v) {
   document.getElementById("list").classList.toggle("hidden", v !== "list");
   document.getElementById("map").classList.toggle("hidden", v !== "map");
   render();
+  liveForView();
 }
 window.addEventListener("resize", () => S.view === "map" && sizeMap());
 

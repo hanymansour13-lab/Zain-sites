@@ -4,7 +4,7 @@
  * loaded from the data file by the person. Map tiles are never cached.
  * Bump VERSION when any app file changes.
  */
-const VERSION = "zain-sites-web-1.1";
+const VERSION = "zain-sites-web-1.2";
 const FILES = ["./", "index.html", "leaflet.js", "leaflet.css", "leaflet.markercluster.js",
   "MarkerCluster.css", "MarkerCluster.Default.css", "manifest.webmanifest",
   "icon-180.png", "icon-192.png", "icon-512.png"];
