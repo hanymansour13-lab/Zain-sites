@@ -90,6 +90,7 @@
   .note { font-size:12px; color:var(--muted); }
   .empty { text-align:center; color:var(--muted); padding:40px 16px; }
   .start { padding:32px 22px; text-align:center; }
+  .copy { font-size:10px; color:var(--muted); line-height:1.3; }
   .start h1 { font-size:20px; margin:12px 0 8px; }
   .start ol { text-align:left; font-size:15px; line-height:1.6; padding-left:20px; }
   .hidden { display:none !important; }
@@ -114,6 +115,7 @@
   </ol>
   <button class="btn pri" style="width:100%;margin-top:8px" onclick="pickData()">Choose the data file</button>
   <p class="note" id="start-err" style="color:var(--warn);margin-top:10px"></p>
+  <p class="copy" style="margin-top:24px">&copy; 2026 Zain KSA. All rights reserved. Designed and developed by Hany Mansour.</p>
 </div>
 <div id="install" class="start hidden" style="padding-top:20px">
   <h1>Add Zain Sites to your Home Screen</h1>
@@ -124,6 +126,7 @@
     <li>Open <b>Zain Sites</b> from the Home Screen and add the site data there.</li>
   </ol>
   <button class="btn sec" style="width:100%;margin-top:8px" onclick="skipInstall()">Continue in Safari instead</button>
+  <p class="copy" style="margin-top:24px">&copy; 2026 Zain KSA. All rights reserved. Designed and developed by Hany Mansour.</p>
 </div>
 <input type="file" id="file" accept=".html,.htm,.json,text/html,application/json" class="hidden">
 
@@ -133,6 +136,7 @@
       <div>
         <div class="title">Zain Sites</div>
         <div class="sub" id="built"></div>
+        <div class="copy">&copy; 2026 Zain KSA. All rights reserved. Designed and developed by Hany Mansour.</div>
       </div>
       <button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="pickData()">Update data</button>
     </div>
@@ -163,7 +167,7 @@
   <div class="bar">
     <button onclick="history.back()" class="sub" style="font-size:15px">Close</button>
     <b>Filters</b>
-    <button onclick="resetFilters()" style="color:var(--navy);font-size:15px">Reset</button>
+    <button id="btn-reset" onclick="resetFilters()" style="color:var(--navy);font-size:15px;padding:8px 4px 8px 16px;margin:-8px 0">Reset</button>
   </div>
   <div class="body">
     <div class="sec">
@@ -627,9 +631,18 @@ function buildFilterListsKeep(key, keepOpen) {
   el.parentElement.scrollTop = top;
 }
 function resetFilters() {
+  // Everything back to the start: filters, Near point, radius and search.
+  // Hide DIA is a saved preference and stays as it is.
   FILTERS.forEach(f => S.picks[f.key].clear()); S.near = null; S.shown = 50;
-  document.getElementById("near-note").textContent = "";
+  S.radius = "10"; document.getElementById("radius").value = "10";
+  document.getElementById("paste").value = "";
+  const nb = document.getElementById("btn-near"); nb.textContent = "Near me"; nb.disabled = false;
+  S.q = ""; document.getElementById("q").value = "";
+  S.exact = false; document.getElementById("exact").checked = false;
+  RESOLVING = null;
+  document.getElementById("near-note").textContent = "All filters cleared.";
   buildFilterLists(); render();
+  document.querySelector("#filters .body").scrollTop = 0;
 }
 function setNear(lat, lng, label) {
   S.near = { lat, lng, label }; S.shown = 50;
@@ -648,26 +661,79 @@ function nearMe() {
     note.textContent = (e.code === 1 ? "Location permission is off for Zain Sites (phone Settings). " : "Position unavailable (works best outdoors). ") + "You can paste coordinates instead.";
   });
 }
-function coordsFromText(t) {
-  t = t.trim(); if (!t) return null;
-  const res = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),(-?\d+\.\d+)/, /\/place\/(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /[?&]q=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&]ll=(-?\d+\.\d+),(-?\d+\.\d+)/, /[?&]daddr=(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /[?&](?:coordinate|destination|center)=(-?\d+\.\d+),(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),(-?\d+\.\d+)/];
-  for (const re of res) { const m = re.exec(t); if (m) return { lat: +m[1], lng: +m[2] }; }
+// Find the point in a pasted map link or text. The pin of a place comes
+// before the map's view centre (@lat,lng), which can be far from the pin.
+function coordsFromText(raw) {
+  let t = String(raw || "").trim(); if (!t) return null;
+  try { t = decodeURIComponent(t.replace(/\+/g, " ")); } catch (e) { t = t.replace(/%2C/gi, ",").replace(/\+/g, " "); }
+  const N = "(-?\\d{1,3}(?:\\.\\d+)?)", SEP = "\\s*,\\s*";
+  const pair = (m) => m ? { lat: +m[1], lng: +m[2] } : null;
+  // Directions with several stops: the last stop is the destination.
+  const dir = /\/maps\/dir\/([^@?]*)/.exec(t);
+  if (dir) {
+    const stops = [...dir[1].matchAll(new RegExp(N + SEP + N, "g"))];
+    if (stops.length) return fix(pair(stops[stops.length - 1]));
+  }
+  const res = [
+    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,                                    // Google place pin
+    new RegExp("[?&](?:destination|daddr)=(?:loc:)?" + N + SEP + N),
+    new RegExp("[?&](?:q|query|ll|sll|coordinate|center)=(?:loc:)?" + N + SEP + N),
+    new RegExp("/maps/(?:search|place)/" + N + SEP + N),
+    new RegExp("geo:" + N + SEP + N),
+    new RegExp("@" + N + SEP + N),                                       // map view centre (last resort for links)
+  ];
+  for (const re of res) { const c = pair(re.exec(t)); if (c) return fix(c); }
   // Degrees, minutes, seconds: 24°42'49"N 46°40'31"E
   const dms = /(\d+)°\s*(\d+)['′]\s*([\d.]+)["″]?\s*([NS])[\s,]+(\d+)°\s*(\d+)['′]\s*([\d.]+)["″]?\s*([EW])/i.exec(t);
   if (dms) {
     const f = (d, m, s, h) => (+d + m / 60 + s / 3600) * (/[SW]/i.test(h) ? -1 : 1);
-    return { lat: f(dms[1], dms[2], dms[3], dms[4]), lng: f(dms[5], dms[6], dms[7], dms[8]) };
+    return fix({ lat: f(dms[1], dms[2], dms[3], dms[4]), lng: f(dms[5], dms[6], dms[7], dms[8]) });
   }
-  const m = /^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/.exec(t);
-  return m ? { lat: +m[1], lng: +m[2] } : null;
+  if (/https?:\/\//i.test(t)) return null;   // a link with no point in it: don't guess from its numbers
+  return fix(pair(new RegExp("^\\s*" + N + "(?:\\s*,\\s*|\\s+)" + N + "\\s*$").exec(t)));
+}
+// Saudi Arabia is lat 16-33, long 34-56: a pair the other way round is swapped.
+function fix(c) {
+  if (!c || !isFinite(c.lat) || !isFinite(c.lng)) return null;
+  if (Math.abs(c.lat) > 90 || (c.lat >= 34 && c.lat <= 56 && c.lng >= 16 && c.lng <= 33)) c = { lat: c.lng, lng: c.lat };
+  if (Math.abs(c.lat) > 90 || Math.abs(c.lng) > 180) return null;
+  c.outside = !(c.lat >= 15.5 && c.lat <= 33 && c.lng >= 34 && c.lng <= 56.5);
+  return c;
+}
+const SHORT_LINK = /https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|maps\.apple)\S*/i;
+let RESOLVING = null;
+function usePastedCoords(c, how) {
+  const label = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
+  setNear(+c.lat.toFixed(6), +c.lng.toFixed(6), label);
+  document.getElementById("near-note").innerHTML = `Showing sites near ${esc(label)}${how ? " " + how : ""}.` +
+    (c.outside ? ` <b style="color:var(--warn)">This point is outside Saudi Arabia, please check the link.</b>` : "");
+}
+function noPoint(msg) {
+  if (S.near) { S.near = null; buildFilterLists(); render(); }
+  document.getElementById("near-note").textContent = msg;
 }
 function usePasted() {
-  const c = coordsFromText(document.getElementById("paste").value);
-  if (!c) { document.getElementById("near-note").textContent = "No coordinates found. Short links (maps.app.goo.gl) need signal to open: open it in Maps and copy the coordinates instead."; return; }
-  setNear(c.lat, c.lng, `${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`);
+  const text = document.getElementById("paste").value;
+  const c = coordsFromText(text);
+  if (c) return usePastedCoords(c, "(from the link)");
+  const short = SHORT_LINK.exec(text);
+  if (short && SHELL && SHELL.resolveUrl) {
+    RESOLVING = short[0];
+    document.getElementById("near-note").textContent = "Opening the short link (needs signal)...";
+    SHELL.resolveUrl(short[0]);
+    return;
+  }
+  if (short) return noPoint("This is a short link: the place is not inside it. Open it in Google Maps, press and hold on the red pin, copy the coordinates shown and paste them here.");
+  noPoint("No coordinates found. Paste a Google Maps link, or coordinates like 24.71, 46.67.");
 }
+// The Android app answers a short link with the full link it leads to.
+window.zainResolved = function (url) {
+  if (!RESOLVING) return; RESOLVING = null;
+  const c = url && coordsFromText(url);
+  if (c) return usePastedCoords(c, "(from the link)");
+  noPoint(url ? "That link leads to a place without coordinates in it. Open it in Google Maps, press and hold on the pin, copy the coordinates and paste them here."
+              : "Could not open the short link (no signal?). Try again with signal, or paste the coordinates.");
+};
 
 /* --------------------------------------------------------------- layers -- */
 // Each open layer is a history entry, so the phone's Back closes it.
