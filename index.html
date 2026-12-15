@@ -206,7 +206,7 @@
 // The Android shell exposes window.ZainApp; the iPhone shell a WKWebView
 // message handler ("zain"). In a plain browser (testing) the page still
 // works with data.json next to it.
-const APP_VERSION = "1.7";
+const APP_VERSION = "1.8";
 const IOS_SHELL = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zain;
 const SHELL = window.ZainApp || (IOS_SHELL ? {
   pickFile: () => IOS_SHELL.postMessage({ cmd: "pickFile" }),
@@ -855,7 +855,7 @@ function noPoint(msg) {
 }
 // Where short links are opened for the iPhone web app (Android opens them
 // itself). Empty = not set up: the app explains how to copy the point.
-const RESOLVER_URL = "";
+const RESOLVER_URL = "https://script.google.com/macros/s/AKfycbyyG71d0lv8s24Ii3K_nV05tUs1raI0iIi8Zi5iZtR7_YRJxoESQd_24iHbRNz8470c/exec";
 function pasteRef() { return S.near ? { lat: S.near.lat, lng: S.near.lng } : LIVE.last; }
 function usePasted() {
   const text = document.getElementById("paste").value;
