@@ -206,6 +206,7 @@
 // The Android shell exposes window.ZainApp; the iPhone shell a WKWebView
 // message handler ("zain"). In a plain browser (testing) the page still
 // works with data.json next to it.
+const APP_VERSION = "1.6";
 const IOS_SHELL = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zain;
 const SHELL = window.ZainApp || (IOS_SHELL ? {
   pickFile: () => IOS_SHELL.postMessage({ cmd: "pickFile" }),
@@ -341,7 +342,7 @@ async function loadData() {
   });
   ROWS.forEach(x => { x.hay = x.id.toLowerCase() + "\u0001" + String(site(x.r, "owner_site_id")).toLowerCase(); });
   document.getElementById("built").textContent =
-    `Data from ${D.built} · ${ROWS.length.toLocaleString()} sites`;
+    `Data from ${D.built} · ${ROWS.length.toLocaleString()} sites · app ${APP_VERSION}`;
   document.getElementById("app").classList.remove("hidden");
   buildFilterLists();
   render();
@@ -639,13 +640,14 @@ function resetFilters() {
   const nb = document.getElementById("btn-near"); nb.textContent = "Near me"; nb.disabled = false;
   S.q = ""; document.getElementById("q").value = "";
   S.exact = false; document.getElementById("exact").checked = false;
-  RESOLVING = null;
+  RESOLVING = null; clearTimeout(pasteTimer);
   document.getElementById("near-note").textContent = "All filters cleared.";
   buildFilterLists(); render();
   document.querySelector("#filters .body").scrollTop = 0;
 }
+let NEAR_FROM = "gps";
 function setNear(lat, lng, label) {
-  S.near = { lat, lng, label }; S.shown = 50;
+  S.near = { lat, lng, label, from: NEAR_FROM }; NEAR_FROM = "gps"; S.shown = 50;
   S.radius = document.getElementById("radius").value;
   document.getElementById("near-note").innerHTML = `Showing sites near ${esc(label)}.`;
   buildFilterLists(); render();
@@ -704,6 +706,7 @@ const SHORT_LINK = /https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|map
 let RESOLVING = null;
 function usePastedCoords(c, how) {
   const label = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
+  NEAR_FROM = "paste";
   setNear(+c.lat.toFixed(6), +c.lng.toFixed(6), label);
   document.getElementById("near-note").innerHTML = `Showing sites near ${esc(label)}${how ? " " + how : ""}.` +
     (c.outside ? ` <b style="color:var(--warn)">This point is outside Saudi Arabia, please check the link.</b>` : "");
@@ -809,10 +812,34 @@ document.getElementById("hide-dia").onchange = e => {
   try { localStorage.setItem("zain-hide-dia", S.hideDia ? "1" : "0"); } catch (x) {}
   buildFilterLists(); render();
 };
-document.getElementById("radius").oninput = e => { S.radius = e.target.value.replace(/[^\d.]/g, ""); if (S.near) render(); };
+document.getElementById("radius").oninput = e => {
+  S.radius = e.target.value.replace(/[^\d.]/g, ""); S.shown = 50;
+  if (S.near) { buildFilterLists(); render(); }
+};
+// Coordinates typed or pasted are used straight away (no need for Use);
+// emptying the box takes the pasted point off again.
+let pasteTimer;
+document.getElementById("paste").oninput = e => {
+  clearTimeout(pasteTimer);
+  pasteTimer = setTimeout(() => {
+    const v = e.target.value.trim();
+    if (!v) {
+      if (S.near && S.near.from === "paste") { S.near = null; S.shown = 50; buildFilterLists(); render(); }
+      document.getElementById("near-note").textContent = "";
+      return;
+    }
+    const c = coordsFromText(v);
+    if (c) usePastedCoords(c, "(from the box)");
+  }, 500);
+};
 loadData();
 if (WEB && "serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  // Always ask the server for a newer sw.js, and look again whenever the app
+  // comes back to the front, so an update reaches the phone on the next open.
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
 </script>
 </body>
