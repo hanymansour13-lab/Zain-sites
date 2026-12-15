@@ -8,7 +8,7 @@
  * opens at once; with no signal (or a slow one, after 4 s) the saved copy.
  * The other files are saved copies first, refreshed in the background.
  */
-const VERSION = "zain-sites-web-1.8";
+const VERSION = "zain-sites-web-1.8.1";
 const FILES = ["./", "index.html", "leaflet.js", "leaflet.css", "leaflet.markercluster.js",
   "MarkerCluster.css", "MarkerCluster.Default.css", "manifest.webmanifest",
   "icon-180.png", "icon-192.png", "icon-512.png"];

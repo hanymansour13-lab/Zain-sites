@@ -206,7 +206,7 @@
 // The Android shell exposes window.ZainApp; the iPhone shell a WKWebView
 // message handler ("zain"). In a plain browser (testing) the page still
 // works with data.json next to it.
-const APP_VERSION = "1.8";
+const APP_VERSION = "1.8.1";
 const IOS_SHELL = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zain;
 const SHELL = window.ZainApp || (IOS_SHELL ? {
   pickFile: () => IOS_SHELL.postMessage({ cmd: "pickFile" }),
@@ -868,19 +868,21 @@ function usePasted() {
     document.getElementById("near-note").textContent = "Opening the short link (needs signal)...";
     if (SHELL && SHELL.resolveUrl) SHELL.resolveUrl(short[0]);
     else fetch(RESOLVER_URL + "?u=" + encodeURIComponent(short[0]))
-      .then(r => r.json()).then(j => window.zainResolved(j && j.url || ""))
-      .catch(() => window.zainResolved(""));
+      .then(r => r.json()).then(j => window.zainResolved(j && j.url || "", "helper-empty"))
+      .catch(() => window.zainResolved("", "helper-unreachable"));
     return;
   }
   if (short) return noPoint("This is a short link: the place is not inside it. Open it in Google Maps, press and hold on the red pin, copy the coordinates shown and paste them here.");
   noPoint("No coordinates found. Paste a map link (Google, Apple, Waze), coordinates like 24.71, 46.67 or 24°42'49\"N 46°40'31\"E, or a Plus Code.");
 }
 // The Android app answers a short link with the full link it leads to.
-window.zainResolved = function (url) {
+window.zainResolved = function (url, why) {
   if (!RESOLVING) return; RESOLVING = null;
   const c = url && coordsFromText(url, pasteRef());
   if (c && !c.needCity) return usePastedCoords(c, "(from the link)");
   noPoint(url ? "That link leads to a place without coordinates in it. Open it in Google Maps, press and hold on the pin, copy the coordinates and paste them here."
+              : why === "helper-unreachable" ? "Could not reach the link helper (no signal?). Try again with signal, or paste the coordinates."
+              : why === "helper-empty" ? "The link helper could not read this short link. Open it in Google Maps, press and hold on the pin, copy the coordinates and paste them here."
               : "Could not open the short link (no signal?). Try again with signal, or paste the coordinates.");
 };
 
